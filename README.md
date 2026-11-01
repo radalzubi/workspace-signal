@@ -1,5 +1,20 @@
 # DealForge
 
+[![CI](https://github.com/radalzubi/workspace-signal/actions/workflows/ci.yml/badge.svg)](https://github.com/radalzubi/workspace-signal/actions/workflows/ci.yml)
+
+**Software for discovering products, preparing content and measuring affiliate economics.**
+
+Built by [Rad AlZubi](https://github.com/radalzubi). I implemented the FastAPI backend, Next.js interfaces, background workflows, publishing adapters and profit-analysis logic.
+
+**Engineering focus:** connect product and price observations to content approval, publication records, clicks, conversions and costs. The included demo makes the full workflow inspectable without connecting external accounts.
+
+**Stage:** implemented prototype with a seeded demo. Live feeds, affiliate accounts and publishing credentials are separate setup requirements; seeded revenue and conversions are examples.
+
+**Start here:** [opportunity economics](apps/api/services/opportunities.py) · [publishing](apps/api/services/publishing.py) · [tests](tests/) · [architecture](docs/ARCHITECTURE.md)
+
+---
+
+
 DealForge is a production-shaped, Pinterest-first operating system for an
 affiliate deal-discovery business. It ingests products, records observed price
 history, scores opportunities by expected profit, creates original social
@@ -95,7 +110,7 @@ flowchart LR
 The API owns business rules. External product, AI, TTS, storage, social,
 conversion, alert, and paid-promotion capabilities sit behind adapters. The
 Next.js dashboard never exposes the admin token: mutations pass through a
-server-side proxy. See [Architecture](/Users/radalzubi/Documents/ChatGPT/Affiliate/docs/ARCHITECTURE.md).
+server-side proxy. See [Architecture](docs/ARCHITECTURE.md).
 
 ## Switch from demo to production
 
@@ -111,9 +126,9 @@ server-side proxy. See [Architecture](/Users/radalzubi/Documents/ChatGPT/Affilia
 6. Set `DRY_RUN=false` to allow approved manual publication.
 7. Only after an additional review period, optionally set `AUTO_PUBLISH=true`.
 
-See [Setup](/Users/radalzubi/Documents/ChatGPT/Affiliate/docs/SETUP.md),
-[Pinterest](/Users/radalzubi/Documents/ChatGPT/Affiliate/docs/PINTEREST.md), and
-[Deployment](/Users/radalzubi/Documents/ChatGPT/Affiliate/docs/DEPLOYMENT.md).
+See [Setup](docs/SETUP.md),
+[Pinterest](docs/PINTEREST.md), and
+[Deployment](docs/DEPLOYMENT.md).
 
 ## Credentials and accounts still required
 
@@ -136,7 +151,7 @@ quality checks must agree.
 Paid promotion is an abstraction plus spend import in this MVP. No advertising
 API can spend money. Eligibility still requires `ENABLE_PAID_ADS=true`, positive
 daily/monthly/per-content hard budgets, winner status, minimum impressions, CTR,
-and conversions. See [Paid promotion](/Users/radalzubi/Documents/ChatGPT/Affiliate/docs/PAID_PROMOTION.md).
+and conversions. See [Paid promotion](docs/PAID_PROMOTION.md).
 
 ## Recommended initial niche and 30-day test
 
