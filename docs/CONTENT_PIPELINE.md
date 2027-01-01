@@ -18,8 +18,11 @@ back to deterministic content rather than breaking critical workflows.
 template without changing the scoring or provider layer. The initial library is
 `deal_alert`, `under_50`, `price_drop`, `problem_solution`, and `small_space`.
 
-Pillow renders original 1000×1500 Pins. FFmpeg turns a Pin into a 1080×1920,
-25-second vertical video with safe argument handling, fades, and subtle motion.
+Skia draws each 1000×1500 PNG from a product name, price, discount and template
+color. The renderer caps titles at four lines and reserves space for the
+disclosure. The discount bar uses the listed percentage. FFmpeg fits the full
+card into a 1080×1920, 25-second clip with fades. Each renderer stages its output
+beside the target file so a failed retry leaves the last completed asset in place.
 No social-platform music or unauthorized retailer image is downloaded. When
 authorized product assets are introduced, create an `Asset` row with source,
 license, authorization, retrieval date, and checksum before rendering.

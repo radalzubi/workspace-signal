@@ -39,10 +39,11 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-dealforge}:${POSTGRES_PASSWORD:-dealforge}@postgres:5432/${POSTGRES_DB:-dealforge}
       REDIS_URL: redis://redis:6379/0
       MEDIA_ROOT: /app/media/generated
+      ALLOWED_HOSTS: "${ALLOWED_HOSTS:-localhost,127.0.0.1},api"
     command: ["sh", "-c", "alembic upgrade head && uvicorn apps.api.main:app --host 0.0.0.0 --port 8000"]
     volumes:
       - media_data:/app/media/generated
-    ports: ["8000:8000"]
+    ports: ["127.0.0.1:8000:8000"]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -82,25 +83,30 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-dealforge}:${POSTGRES_PASSWORD:-dealforge}@postgres:5432/${POSTGRES_DB:-dealforge}
       REDIS_URL: redis://redis:6379/0
       MEDIA_ROOT: /app/media/generated
-    command: ["celery", "-A", "workers.celery_app:celery_app", "beat", "--loglevel=INFO"]
+    command: ["celery", "-A", "workers.celery_app:celery_app", "beat", "--loglevel=INFO", "--schedule=/app/state/beat"]
+    volumes:
+      - scheduler_data:/app/state
     depends_on:
       api: { condition: service_healthy }
     restart: unless-stopped
 
   web:
     build:
-      context: ./apps/web
+      context: .
+      dockerfile: apps/web/Dockerfile
       args:
         NEXT_PUBLIC_API_URL: http://localhost:8000
     environment:
       API_INTERNAL_URL: http://api:8000
       NEXT_PUBLIC_API_URL: http://localhost:8000
       ADMIN_API_KEY: ${ADMIN_API_KEY:-demo-admin-change-me}
-    ports: ["3000:3000"]
+      DASHBOARD_USER: ${DASHBOARD_USER:-}
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:-}
+    ports: ["127.0.0.1:3000:3000"]
     depends_on:
       api: { condition: service_healthy }
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/overview"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -110,3 +116,4 @@ volumes:
   postgres_data:
   redis_data:
   media_data:
+  scheduler_data:

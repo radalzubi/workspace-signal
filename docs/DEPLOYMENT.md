@@ -28,6 +28,20 @@ Before connecting the domain:
 Do not expose the FastAPI service until its production network boundary,
 authentication, database, Redis, backups, and secrets have been configured.
 
+## Release checks
+
+Run `npm ci`, `npm run build:web` and `node scripts/test-release.mjs` from the
+repository root. The test boots the standalone build twice on loopback. Without
+dashboard settings it expects HTTP 503 on operational routes. With temporary
+settings it expects HTTP 401 while the public homepage remains available.
+No login or external API connection is needed.
+
+Build both Docker images from the repository root. The web image uses the
+workspace lockfile. Compose publishes the web and API ports on loopback for a
+local reverse proxy. Check the public homepage for liveness, then verify private
+routes separately. Celery Beat stores its schedule in the `scheduler_data`
+volume owned by the unprivileged runtime user.
+
 ## Lean architecture
 
 For an early single-founder operation, use one 2–4 vCPU Linux VPS for Docker

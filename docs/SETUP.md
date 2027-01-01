@@ -2,9 +2,17 @@
 
 ## Demo
 
-Run `docker compose up --build`, visit <http://localhost:3000>, and use the
-Content Queue to inspect generated media and dry-run publications. The demo admin
-token is wired internally; do not expose the demo stack publicly.
+Use the [local demo](../README.md#run-the-dashboard-locally) for a disposable
+database with a seeded queue and dry-run publications. The production web image
+requires credentials even when the backend uses demo data.
+
+For a fresh Compose installation, set separate `ADMIN_API_KEY` (at least 32
+random characters), `DASHBOARD_USER` and `DASHBOARD_PASSWORD` (at least 16
+random characters) in a private environment file. Keep all publication and ad
+flags off. Run `docker compose up --build`. The public site is at
+<http://localhost:3000> and the protected dashboard is at
+<http://localhost:3000/overview>. With no dashboard credentials, the homepage
+remains available and the dashboard returns HTTP 503.
 
 ## Production configuration
 

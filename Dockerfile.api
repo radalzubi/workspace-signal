@@ -5,7 +5,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core curl \
+    && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core curl libfontconfig1 libgl1 libegl1 libegl-mesa0 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -16,7 +16,7 @@ COPY templates ./templates
 COPY alembic.ini ./
 COPY infrastructure/alembic ./infrastructure/alembic
 RUN pip install .
-RUN mkdir -p /app/media/generated && chown -R nobody:nogroup /app/media
+RUN mkdir -p /app/media/generated /app/state && chown -R nobody:nogroup /app/media /app/state
 
 USER nobody
 EXPOSE 8000

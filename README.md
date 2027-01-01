@@ -16,6 +16,15 @@ I built the FastAPI backend, Next.js interfaces, background jobs and publishing 
 
 [![CI](https://github.com/radalzubi/workspace-signal/actions/workflows/ci.yml/badge.svg)](https://github.com/radalzubi/workspace-signal/actions/workflows/ci.yml)
 
+<details>
+<summary>See the price card produced by the demo</summary>
+
+<img src="docs/sample-card.png" alt="Sample LED desk lamp shown at $42 with a 40% listed discount and an affiliate disclosure" width="330">
+
+The demo renders a fictional $42 lamp into a 1000 × 1500 PNG. FFmpeg fits the complete card into a vertical clip. If a retry fails halfway through encoding, the [previous video stays available](tests/test_demo_media.py).
+
+</details>
+
 ## Run the dashboard locally
 
 Start in a clean checkout without a `.env` file. This example uses Bash, Node.js 24, uv, Python 3.12 and OpenSSL. It creates a temporary SQLite database and a local admin key. The demo uses mock data and keeps external publishing and paid ads off.
@@ -44,7 +53,9 @@ Open the [dashboard](http://127.0.0.1:3499/overview) after the API has finished 
 
 ## Development checks
 
-The backend runs a strict dependency audit. The latest local run flagged [CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) in Pillow 13.0.0 and listed no fixed version. The audit remains enabled. The image renderer draws original RGB cards from product fields.
+The [release check](scripts/test-release.mjs) starts the production web server twice. The public homepage must load both times. Dashboard routes must return HTTP 503 without access settings and HTTP 401 when a sign-in is required. CI repeats those checks inside the web container and audits the Python and JavaScript dependencies.
+
+The [card renderer](apps/api/services/card.py) uses Skia on the CPU. On Debian or Ubuntu install `libfontconfig1 libgl1 libegl1 libegl-mesa0 fonts-dejavu-core` before local development. The API image includes these packages.
 
 For the full development dependencies, install the Python development extras in the virtual environment.
 
@@ -58,6 +69,7 @@ npm run lint:web
 npm run typecheck:web
 npm run test:web
 npm run build:web
+node scripts/test-release.mjs
 ```
 
 ## Architecture at a glance

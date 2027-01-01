@@ -11,3 +11,8 @@ backups
 media/generated/*
 !media/generated/.gitkeep
 
+.uv-cache
+**/node_modules
+**/.env*
+**/.vercel
+**/*.tsbuildinfo

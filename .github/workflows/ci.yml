@@ -35,6 +35,8 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+      - name: Install CPU renderer libraries and fonts
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1 libegl1 libegl-mesa0 libgl1 fonts-dejavu-core
       - run: python -m pip install --upgrade pip
       - run: pip install -e '.[dev]' pip-audit
       - run: alembic upgrade head
@@ -61,6 +63,7 @@ jobs:
         env:
           API_INTERNAL_URL: http://localhost:8000
           NEXT_PUBLIC_API_URL: http://localhost:8000
+      - run: node scripts/test-release.mjs
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
       - name: Audit all dependencies
@@ -72,4 +75,21 @@ jobs:
       - uses: actions/checkout@v7
       - run: docker compose config --quiet
       - run: docker build -f Dockerfile.api -t dealforge-api:test .
-      - run: docker build -f apps/web/Dockerfile -t dealforge-web:test apps/web
+      - name: Render a PNG and verify the production encoder without network access
+        run: |
+          docker run --rm -i --network none dealforge-api:test python - <<'PYTHON'
+          import subprocess
+          from decimal import Decimal
+          from apps.api.services.card import render_card
+          from apps.api.services.media import VIDEO_FILTER
+
+          png = render_card("Sample desk lamp", Decimal("31.99"), Decimal("25"), "#F97316")
+          assert png.startswith(bytes.fromhex("89504e470d0a1a0a"))
+          subprocess.run([
+              "ffmpeg", "-v", "error", "-i", "pipe:0", "-vf", VIDEO_FILTER, "-frames:v", "1",
+              "-c:v", "libx264", "-pix_fmt", "yuv420p", "/tmp/smoke.mp4",
+          ], input=png, check=True, timeout=30)
+          PYTHON
+      - run: docker build -f apps/web/Dockerfile -t dealforge-web:test .
+      - name: Verify public and private routes inside the web image
+        run: docker run --rm -i --network none dealforge-web:test node --input-type=module < scripts/test-release.mjs
