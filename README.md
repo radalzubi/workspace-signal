@@ -6,9 +6,11 @@
 
 *Local demo with seeded traffic, purchases and costs. The $11.94 in revenue and $9.96 in gross profit are sample figures.*
 
-## What happens if the publish job runs twice?
+## Did the post go out?
 
-The first run checks the content and requires an editor’s approval. A successful dry run changes the status from `approved` to `dry_run`. If the job retries, checking approval first would reject work the editor already approved. Instead, [the publisher](apps/api/services/publishing.py#L157-L185) looks for a completed publication for the same content variant and platform. It returns the saved record.
+An editor clicks Publish and the connection drops. Sending the post again could create a duplicate. The [React queue](apps/web/src/components/Queue.tsx) offers **Check status** and leaves other cards usable. The [worker](apps/api/services/publishing.py#L189-L250) returns an existing receipt when it has one. If Pinterest may have accepted the write and the receipt is missing, the worker records `delivery_unknown` and stops automatic retries.
+
+[Reproduce a lost response](docs/DELIVERY.md) · [Inspect the API and worker test](tests/test_publication_delivery.py#L46-L92) · [Why a $0.15 click turned a profit into a loss](docs/ANALYTICS.md)
 
 [Watch the dashboard walkthrough](https://radalzubi.github.io/radalzubi/previews/?project=workspace) · [See the retry test](tests/test_content.py#L63-L74) · [Inspect profit estimates](apps/api/services/opportunities.py) · [Architecture](docs/ARCHITECTURE.md) · [Rad AlZubi](https://github.com/radalzubi)
 

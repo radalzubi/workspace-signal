@@ -11,7 +11,7 @@ from typing import Annotated, Any
 from urllib.parse import urlencode
 
 import httpx
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import RedirectResponse
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, selectinload
@@ -74,7 +74,13 @@ from apps.api.services.economics import calculate_unit_economics
 from apps.api.services.ingestion import persist_observations
 from apps.api.services.opportunities import evaluate_watchlists, opportunity_feed, refresh_opportunities
 from apps.api.services.optimization import create_daily_strategy, detect_winners
-from apps.api.services.publishing import PinterestPublisher, publish_variant
+from apps.api.services.publishing import (
+    DELIVERY_NOTICE,
+    DELIVERY_UNKNOWN,
+    DeliveryUnknown,
+    PinterestPublisher,
+    publish_variant,
+)
 from apps.api.services.scheduler import schedule_approved
 from apps.api.services.seo import keyword_experiment_result, keyword_summary, seo_taxonomy_summary
 
@@ -143,6 +149,7 @@ def publications(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
 def update_content(
     content_id: str,
     payload: QueueUpdate,
+    response: Response,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
@@ -158,6 +165,13 @@ def update_content(
     )
     if variant is None:
         raise HTTPException(404, "Content not found")
+
+    def delivery_hold() -> dict[str, Any]:
+        response.status_code = 409
+        return {"content_id": content_id, "status": DELIVERY_UNKNOWN, "detail": DELIVERY_NOTICE}
+
+    if variant.status == DELIVERY_UNKNOWN:
+        return delivery_hold()
     if payload.caption is not None:
         variant.caption = payload.caption
     if payload.action == "approve":
@@ -179,6 +193,8 @@ def update_content(
             db.commit()
         try:
             publication = publish_variant(db, variant, link, settings)
+        except DeliveryUnknown:
+            return delivery_hold()
         except (ValueError, PermissionError) as exc:
             raise HTTPException(409, str(exc)) from exc
         return {

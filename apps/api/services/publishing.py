@@ -24,6 +24,17 @@ class TransientProviderError(RuntimeError):
     pass
 
 
+DELIVERY_UNKNOWN = "delivery_unknown"
+DELIVERY_NOTICE = "Delivery could not be confirmed. Check Pinterest before taking further action."
+
+
+class DeliveryUnknown(ValueError):
+    """A write may have reached the provider, so replaying it could create a duplicate."""
+
+    def __init__(self) -> None:
+        super().__init__(DELIVERY_NOTICE)
+
+
 class SocialPublisher(ABC):
     @abstractmethod
     def discover_destinations(self) -> list[dict[str, Any]]:
@@ -65,12 +76,6 @@ class PinterestPublisher(SocialPublisher):
             "Content-Type": "application/json",
         }
 
-    @retry(
-        retry=retry_if_exception_type((httpx.TimeoutException, TransientProviderError)),
-        wait=wait_exponential_jitter(initial=1, max=20),
-        stop=stop_after_attempt(4),
-        reraise=True,
-    )
     def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         with httpx.Client(timeout=20) as client:
             response = client.request(
@@ -83,13 +88,33 @@ class PinterestPublisher(SocialPublisher):
         response.raise_for_status()
         return response
 
+    @retry(
+        retry=retry_if_exception_type((httpx.TimeoutException, TransientProviderError)),
+        wait=wait_exponential_jitter(initial=1, max=20),
+        stop=stop_after_attempt(4),
+        reraise=True,
+    )
     def discover_destinations(self) -> list[dict[str, Any]]:
         payload = self._request("GET", "/boards", params={"page_size": 100}).json()
         return cast(list[dict[str, Any]], payload.get("items", []))
 
+    def _create(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        # Only reads are retried. A timeout can follow a successful write.
+        try:
+            result = self._request("POST", path, json=payload).json()
+        except (httpx.RequestError, TransientProviderError, ValueError) as exc:
+            raise DeliveryUnknown() from exc
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 408:
+                raise DeliveryUnknown() from exc
+            raise
+        if not isinstance(result, dict) or not isinstance(result.get("id"), str) or not result["id"].strip():
+            raise DeliveryUnknown()
+        return result
+
     def create_board(self, name: str, description: str) -> dict[str, Any]:
         payload = {"name": name[:180], "description": description[:500], "privacy": "PUBLIC"}
-        return cast(dict[str, Any], self._request("POST", "/boards", json=payload).json())
+        return self._create("/boards", payload)
 
     def publish(self, variant: ContentVariant, link: AffiliateLink) -> dict[str, Any]:
         selected_board_id = (
@@ -119,7 +144,7 @@ class PinterestPublisher(SocialPublisher):
                 "data": base64.b64encode(media_path.read_bytes()).decode(),
             },
         }
-        return cast(dict[str, Any], self._request("POST", "/pins", json=payload).json())
+        return self._create("/pins", payload)
 
 
 class ExportOnlyPublisher(SocialPublisher):
@@ -170,6 +195,13 @@ def publish_variant(db: Session, variant: ContentVariant, link: AffiliateLink, s
             Publication.idempotency_key == idempotency_key,
         )
     )
+    if variant.status == DELIVERY_UNKNOWN:
+        raise DeliveryUnknown()
+    if prior and prior.status == DELIVERY_UNKNOWN:
+        # A stale client may have scheduled a held item. Remove it from future runs.
+        variant.status = DELIVERY_UNKNOWN
+        db.commit()
+        raise DeliveryUnknown()
     if prior and prior.status in {"published", "dry_run"}:
         variant.status = "published" if prior.status == "published" else "dry_run"
         db.commit()
@@ -204,8 +236,14 @@ def publish_variant(db: Session, variant: ContentVariant, link: AffiliateLink, s
             idempotency_key=idempotency_key,
             status="failed",
         )
-        publication.status = "failed"
-        publication.error = str(exc)[:2000]
+        if isinstance(exc, DeliveryUnknown):
+            # The scheduler selects only scheduled items. Retain the publication
+            # hold independently in case another client rewrites the queue row.
+            variant.status = publication.status = DELIVERY_UNKNOWN
+            publication.error = DELIVERY_NOTICE
+        else:
+            publication.status = "failed"
+            publication.error = str(exc)[:2000]
         db.add(publication)
         db.commit()
         raise
