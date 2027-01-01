@@ -1,82 +1,53 @@
-# DealForge
+# Workspace Signal · DealForge
+
+**Workspace Signal** is a shopping publication. I built **DealForge**, the dashboard behind it, to help an editor decide which deals are worth publishing and see whether they earned more than they cost.
+
+[![DealForge dashboard showing the path from impressions and clicks to purchases, revenue and gross profit](docs/overview.jpg)](docs/overview.jpg)
+
+*Local demo with seeded traffic, purchases and costs. The $11.94 in revenue and $9.96 in gross profit are sample figures.*
+
+## What happens if the publish job runs twice?
+
+The first run checks the content and requires an editor’s approval. A successful dry run changes the status from `approved` to `dry_run`. If the job retries, checking approval first would reject work the editor already approved. Instead, [the publisher](apps/api/services/publishing.py#L157-L185) looks for a completed publication for the same content variant and platform. It returns the saved record.
+
+[See the retry test](tests/test_content.py#L63-L74) · [Inspect profit estimates](apps/api/services/opportunities.py) · [Architecture](docs/ARCHITECTURE.md) · [Rad AlZubi](https://github.com/radalzubi)
+
+I built the FastAPI backend, Next.js interfaces, background jobs and publishing adapters. The system records price history, scores deals, prepares content for an editor, and links clicks and conversions back to each publication. A separate [Case Lantern workflow](docs/CASE_LANTERN_AUTOMATION.md) exports reviewed video drafts.
 
 [![CI](https://github.com/radalzubi/workspace-signal/actions/workflows/ci.yml/badge.svg)](https://github.com/radalzubi/workspace-signal/actions/workflows/ci.yml)
 
-**Software for discovering products, preparing content and measuring affiliate economics.**
+## Run the dashboard locally
 
-Built by [Rad AlZubi](https://github.com/radalzubi). I implemented the FastAPI backend, Next.js interfaces, background workflows, publishing adapters and profit-analysis logic.
-
-**Engineering focus:** connect product and price observations to content approval, publication records, clicks, conversions and costs. The included demo makes the full workflow inspectable without connecting external accounts.
-
-**Stage:** implemented prototype with a seeded demo. Live feeds, affiliate accounts and publishing credentials are separate setup requirements; seeded revenue and conversions are examples.
-
-**Start here:** [opportunity economics](apps/api/services/opportunities.py) · [publishing](apps/api/services/publishing.py) · [tests](tests/) · [architecture](docs/ARCHITECTURE.md)
-
----
-
-
-DealForge is a production-shaped, Pinterest-first operating system for an
-affiliate deal-discovery business. It ingests products, records observed price
-history, scores opportunities by expected profit, creates original social
-content, renders Pin/video assets, enforces compliance gates, publishes through
-official APIs, and reconciles clicks, conversions, revenue, and costs.
-
-The expanded commercial-intelligence layer adds structured keyword intent and
-clusters, relevant-board selection, grounded SEO briefs, keyword-to-profit
-attribution, affiliate-program research/scoring, confidence-aware product
-opportunities, price/discount-band learning, watchlists, and guarded SEO tests.
-
-The repository also includes the isolated **Case Lantern** TikTok draft
-workflow: sourced story briefs, claim-level validation, human approval, and
-versioned draft export. See [docs/CASE_LANTERN_AUTOMATION.md](docs/CASE_LANTERN_AUTOMATION.md).
-
-The default experience is safe and credential-free:
-
-- `DEMO_MODE=true` seeds realistic products, 90 days of observed prices, deals,
-  content, publications, traffic, conversions, costs, and a strategy snapshot.
-- `DRY_RUN=true` creates complete publication records without calling Pinterest.
-- `AUTO_PUBLISH=false` requires human approval.
-- `ENABLE_PAID_ADS=false` makes real ad spend impossible.
-
-## Launch the demo
-
-Requirements: Docker Desktop with Compose v2 and at least 4 GB free memory.
+Start in a clean checkout without a `.env` file. This example uses Bash, Node.js 24, uv, Python 3.12 and OpenSSL. It creates a temporary SQLite database and a local admin key. The demo uses mock data and keeps external publishing and paid ads off.
 
 ```bash
-docker compose up --build
+uv venv --python 3.12
+uv pip install --python .venv/bin/python -r pyproject.toml
+npm ci --ignore-scripts --no-audit --no-fund
+(
+  set -eu
+  demo=$(mktemp -d "$PWD/.venv/demo.XXXXXX")
+  export DATABASE_URL="sqlite:///$demo/sample.db" MEDIA_ROOT="$demo/media"
+  export ADMIN_API_KEY="$(openssl rand -hex 32)"
+  export DEMO_MODE=true DRY_RUN=true AUTO_PUBLISH=false ENABLE_PAID_ADS=false AI_PROVIDER=mock
+  export WEB_URL=http://127.0.0.1:3499 ALLOWED_ORIGINS=http://127.0.0.1:3499
+  export API_INTERNAL_URL=http://127.0.0.1:8499
+  export NEXT_PUBLIC_API_URL="$API_INTERNAL_URL" PUBLIC_API_URL="$API_INTERNAL_URL"
+  PATH="$PWD/.venv/bin" .venv/bin/python -m uvicorn apps.api.main:app --host 127.0.0.1 --port 8499 &
+  api=$!
+  trap 'kill "$api" 2>/dev/null || true' EXIT
+  WATCHPACK_POLLING=9000 node_modules/.bin/next dev apps/web --webpack --hostname 127.0.0.1 --port 3499
+)
 ```
 
-No `.env` file is required for the demo. Open:
+Open the [dashboard](http://127.0.0.1:3499/overview) after the API has finished seeding. The [site root](http://127.0.0.1:3499/) serves the publication. The API runs without optional video rendering tools in this example. Press Ctrl+C in the terminal to stop the demo.
 
-- Dashboard: <http://localhost:3000>
-- API documentation: <http://localhost:8000/docs>
-- API health: <http://localhost:8000/api/v1/health>
+## Development checks
 
-The first startup builds containers, applies the Alembic migration, seeds the
-demo, renders original Pins, and starts the API, web app, worker, scheduler,
-PostgreSQL, and Redis.
-
-## Local developer setup
+For the full development dependencies, install the Python development extras in the virtual environment.
 
 ```bash
-python3.12 -m venv .venv
-.venv/bin/pip install -e '.[dev]'
-npm install
-cp .env.example .env
-```
-
-For a lightweight API-only run, change `DATABASE_URL` in `.env` to
-`sqlite:///./dealforge.db`, set `MEDIA_ROOT=media/generated`, then run:
-
-```bash
-.venv/bin/alembic upgrade head
-.venv/bin/uvicorn apps.api.main:app --reload
-npm run dev:web
-```
-
-Useful verification commands:
-
-```bash
+uv pip install --python .venv/bin/python -e '.[dev]'
 .venv/bin/pytest
 .venv/bin/ruff format --check apps workers tests
 .venv/bin/ruff check apps workers tests
