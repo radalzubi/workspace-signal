@@ -8,9 +8,9 @@
 
 ## Did the post go out?
 
-An editor clicks Publish and the connection drops. Sending the post again could create a duplicate. The [React queue](apps/web/src/components/Queue.tsx) offers **Check status** and leaves other cards usable. The [worker](apps/api/services/publishing.py#L189-L250) returns an existing receipt when it has one. If Pinterest may have accepted the write and the receipt is missing, the worker records `delivery_unknown` and stops automatic retries.
+An editor clicks Publish and the connection drops. Sending the post again could create a duplicate. The [React queue](apps/web/src/components/Queue.tsx) offers **Check status** and leaves other cards usable. The [worker](apps/api/services/publishing.py#L191-L275) returns an existing receipt when it has one. Before a new post goes out, the worker commits a hold. If it crashes after the provider accepts the post, a restart sees the hold and stops.
 
-[Reproduce a lost response](docs/DELIVERY.md) · [Inspect the API and worker test](tests/test_publication_delivery.py#L46-L92) · [Why a $0.15 click turned a profit into a loss](docs/ANALYTICS.md)
+[Reproduce a lost response](docs/DELIVERY.md) · [Race two workers](tests/test_publication_delivery.py#L135-L175) · [Interrupt the receipt commit](tests/test_publication_delivery.py#L177-L204) · [Why a $0.15 click turned a profit into a loss](docs/ANALYTICS.md)
 
 [Watch the dashboard walkthrough](https://radalzubi.github.io/radalzubi/previews/?project=workspace) · [See the retry test](tests/test_content.py#L63-L74) · [Inspect profit estimates](apps/api/services/opportunities.py) · [Architecture](docs/ARCHITECTURE.md) · [Rad AlZubi](https://github.com/radalzubi)
 
