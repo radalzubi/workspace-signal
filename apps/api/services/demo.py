@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import subprocess
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -74,7 +76,11 @@ def bootstrap_demo(db: Session, settings: Settings) -> dict[str, int | str]:
         ensure_affiliate_link(db, variant, settings, affiliate_id="demo-partner")
         render_pin(db, variant, settings)
         if index == 0:
-            render_video(db, variant, settings)
+            try:
+                render_video(db, variant, settings)
+            except (OSError, subprocess.SubprocessError) as exc:
+                # A missing encoder must not strand the sample after the first committed product.
+                logging.getLogger(__name__).warning("Optional demo video unavailable (%s)", type(exc).__name__)
         report = validate_content(db, variant, settings)
         if report["passed"]:
             variant.status = "approved"

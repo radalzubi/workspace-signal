@@ -113,6 +113,15 @@ def render_pin(db: Session, variant: ContentVariant, settings: Settings) -> str:
     return variant.media_uri
 
 
+# Fit the complete price card into a vertical video, including the disclosure.
+# Cropping a 1080x1620 image to a taller 1080x1920 frame fails in FFmpeg.
+VIDEO_FILTER = (
+    "scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+    "pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=0x08111F,setsar=1,"
+    "fade=t=in:st=0:d=0.4,fade=t=out:st=24.3:d=0.7"
+)
+
+
 def render_video(db: Session, variant: ContentVariant, settings: Settings) -> str | None:
     if not variant.media_uri:
         render_pin(db, variant, settings)
@@ -130,7 +139,7 @@ def render_video(db: Session, variant: ContentVariant, settings: Settings) -> st
         "-i",
         str(image_path),
         "-vf",
-        "scale=1080:1620,crop=1080:1920:y='max(0,min(150,75+35*sin(t/3)))',fade=t=in:st=0:d=0.4,fade=t=out:st=24.3:d=0.7",
+        VIDEO_FILTER,
         "-t",
         "25",
         "-r",
@@ -143,5 +152,9 @@ def render_video(db: Session, variant: ContentVariant, settings: Settings) -> st
         "+faststart",
         str(output),
     ]
-    subprocess.run(command, check=True, timeout=90, capture_output=True)  # noqa: S603
+    try:
+        subprocess.run(command, check=True, timeout=90, capture_output=True)  # noqa: S603
+    except (OSError, subprocess.SubprocessError):
+        output.unlink(missing_ok=True)
+        raise
     return LocalStorageProvider(settings.media_root).public_uri(output)

@@ -63,11 +63,8 @@ jobs:
           NEXT_PUBLIC_API_URL: http://localhost:8000
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
-      - name: Audit all dependencies for critical advisories
-        # Dev tooling is held to "critical" only: braces <=3.0.3 (GHSA-vfj7-8cjw-p6xm,
-        # high) reaches the lint toolchain through eslint-config-next and has no
-        # fixed release yet. Tighten this back to "high" once one ships.
-        run: npm audit --audit-level=critical
+      - name: Audit all dependencies
+        run: npm audit
 
   compose:
     runs-on: ubuntu-latest

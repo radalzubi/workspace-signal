@@ -10,7 +10,7 @@
 
 The first run checks the content and requires an editor’s approval. A successful dry run changes the status from `approved` to `dry_run`. If the job retries, checking approval first would reject work the editor already approved. Instead, [the publisher](apps/api/services/publishing.py#L157-L185) looks for a completed publication for the same content variant and platform. It returns the saved record.
 
-[See the retry test](tests/test_content.py#L63-L74) · [Inspect profit estimates](apps/api/services/opportunities.py) · [Architecture](docs/ARCHITECTURE.md) · [Rad AlZubi](https://github.com/radalzubi)
+[Watch the dashboard walkthrough](https://radalzubi.github.io/radalzubi/previews/?project=workspace) · [See the retry test](tests/test_content.py#L63-L74) · [Inspect profit estimates](apps/api/services/opportunities.py) · [Architecture](docs/ARCHITECTURE.md) · [Rad AlZubi](https://github.com/radalzubi)
 
 I built the FastAPI backend, Next.js interfaces, background jobs and publishing adapters. The system records price history, scores deals, prepares content for an editor, and links clicks and conversions back to each publication. A separate [Case Lantern workflow](docs/CASE_LANTERN_AUTOMATION.md) exports reviewed video drafts.
 
@@ -33,16 +33,18 @@ npm ci --ignore-scripts --no-audit --no-fund
   export WEB_URL=http://127.0.0.1:3499 ALLOWED_ORIGINS=http://127.0.0.1:3499
   export API_INTERNAL_URL=http://127.0.0.1:8499
   export NEXT_PUBLIC_API_URL="$API_INTERNAL_URL" PUBLIC_API_URL="$API_INTERNAL_URL"
-  PATH="$PWD/.venv/bin" .venv/bin/python -m uvicorn apps.api.main:app --host 127.0.0.1 --port 8499 &
+  .venv/bin/python -m uvicorn apps.api.main:app --host 127.0.0.1 --port 8499 &
   api=$!
   trap 'kill "$api" 2>/dev/null || true' EXIT
   WATCHPACK_POLLING=9000 node_modules/.bin/next dev apps/web --webpack --hostname 127.0.0.1 --port 3499
 )
 ```
 
-Open the [dashboard](http://127.0.0.1:3499/overview) after the API has finished seeding. The [site root](http://127.0.0.1:3499/) serves the publication. The API runs without optional video rendering tools in this example. Press Ctrl+C in the terminal to stop the demo.
+Open the [dashboard](http://127.0.0.1:3499/overview) after the API has finished seeding. The [site root](http://127.0.0.1:3499/) serves the publication. If FFmpeg is installed, the API also renders a vertical video. [The framing test](tests/test_demo_media.py) checks that the entire price card stays visible. If the encoder is unavailable, the demo still creates all four sample publications. Press Ctrl+C in the terminal to stop the demo.
 
 ## Development checks
+
+The backend runs a strict dependency audit. The latest local run flagged [CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) in Pillow 13.0.0 and listed no fixed version. The audit remains enabled. The image renderer draws original RGB cards from product fields.
 
 For the full development dependencies, install the Python development extras in the virtual environment.
 
