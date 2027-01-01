@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential_jitter
 
@@ -105,9 +105,10 @@ class PinterestPublisher(SocialPublisher):
         except (httpx.RequestError, TransientProviderError, ValueError) as exc:
             raise DeliveryUnknown() from exc
         except httpx.HTTPStatusError as exc:
-            if exc.response.status_code == 408:
-                raise DeliveryUnknown() from exc
-            raise
+            status = exc.response.status_code
+            if 400 <= status < 500 and status != 408:
+                raise ValueError(f"Pinterest rejected the request (HTTP {status})") from exc
+            raise DeliveryUnknown() from exc
         if not isinstance(result, dict) or not isinstance(result.get("id"), str) or not result["id"].strip():
             raise DeliveryUnknown()
         return result
@@ -188,65 +189,83 @@ def publisher_for(db: Session, settings: Settings, platform: str = "pinterest") 
 
 
 def publish_variant(db: Session, variant: ContentVariant, link: AffiliateLink, settings: Settings) -> Publication:
-    idempotency_key = hashlib.sha256(f"{variant.id}|{variant.platform}".encode()).hexdigest()
-    prior = db.scalar(
-        select(Publication).where(
-            Publication.platform == variant.platform,
-            Publication.idempotency_key == idempotency_key,
-        )
+    key = hashlib.sha256(f"{variant.id}|{variant.platform}".encode()).hexdigest()
+    lookup = (
+        select(Publication)
+        .where(Publication.platform == variant.platform, Publication.idempotency_key == key)
+        .execution_options(populate_existing=True)
     )
-    if variant.status == DELIVERY_UNKNOWN:
+    previous = db.scalar(lookup)
+    if previous and previous.status in {"published", "dry_run"}:
+        variant.status = previous.status
+        db.commit()
+        return previous
+    expected = variant.status
+    if expected == DELIVERY_UNKNOWN:
         raise DeliveryUnknown()
-    if prior and prior.status == DELIVERY_UNKNOWN:
-        # A stale client may have scheduled a held item. Remove it from future runs.
-        variant.status = DELIVERY_UNKNOWN
+    publisher = None
+    if previous is None or previous.status == "failed":
+        if previous and expected != "approved":
+            raise PermissionError("Approve the item again after correcting the failed publication")
+        report = validate_content(db, variant, settings)
+        if not report["passed"]:
+            raise ValueError(f"Quality gate failed: {report['errors']}")
+        if not settings.auto_publish and expected != "approved":
+            raise PermissionError("Content must be approved while AUTO_PUBLISH=false")
+        publisher = publisher_for(db, settings, variant.platform)
+
+    # Serialize contenders on the queue row. Re-read the receipt after acquiring
+    # the write lock: another session may have finished while we validated.
+    claimed = db.scalar(
+        update(ContentVariant)
+        .where(
+            ContentVariant.id == variant.id,
+            ContentVariant.status == expected,
+            ContentVariant.platform == variant.platform,
+        )
+        .values(status=DELIVERY_UNKNOWN)
+        .returning(ContentVariant.id)
+    )
+    publication = db.scalar(lookup)
+    if publication and publication.status in {"published", "dry_run"}:
+        variant.status = publication.status
+        db.commit()
+        return publication
+    if publication and publication.status == DELIVERY_UNKNOWN:
         db.commit()
         raise DeliveryUnknown()
-    if prior and prior.status in {"published", "dry_run"}:
-        variant.status = "published" if prior.status == "published" else "dry_run"
-        db.commit()
-        return prior
-    report = validate_content(db, variant, settings)
-    if not report["passed"]:
-        raise ValueError(f"Quality gate failed: {report['errors']}")
-    if not settings.auto_publish and variant.status != "approved":
-        raise PermissionError("Content must be approved while AUTO_PUBLISH=false")
-    publisher = publisher_for(db, settings, variant.platform)
+    if not claimed or publisher is None:
+        db.rollback()
+        raise ValueError("Queue item changed. Refresh before publishing.")
+
+    # Persist the hold before any external write. A crash on either side of
+    # delivery must require reconciliation, even if the response never arrives.
+    publication = publication or Publication(content_id=variant.id, platform=variant.platform, idempotency_key=key)
+    publication.affiliate_link_id = link.id
+    publication.status = DELIVERY_UNKNOWN
+    publication.error = DELIVERY_NOTICE
+    db.add(publication)
+    db.commit()
+
     try:
         result = publisher.publish(variant, link)
-        status = "dry_run" if result.get("dry_run") or result.get("export_ready") else "published"
-        publication = prior or Publication(
-            content_id=variant.id,
-            affiliate_link_id=link.id,
-            platform=variant.platform,
-            idempotency_key=idempotency_key,
-            status=status,
-        )
-        publication.external_id = result.get("id")
-        publication.external_url = result.get("url")
-        publication.status = status
-        publication.published_at = datetime.now(UTC)
-        publication.error = None
-        variant.status = "published" if status == "published" else "dry_run"
-    except Exception as exc:
-        publication = prior or Publication(
-            content_id=variant.id,
-            affiliate_link_id=link.id,
-            platform=variant.platform,
-            idempotency_key=idempotency_key,
-            status="failed",
-        )
-        if isinstance(exc, DeliveryUnknown):
-            # The scheduler selects only scheduled items. Retain the publication
-            # hold independently in case another client rewrites the queue row.
-            variant.status = publication.status = DELIVERY_UNKNOWN
-            publication.error = DELIVERY_NOTICE
-        else:
-            publication.status = "failed"
-            publication.error = str(exc)[:2000]
-        db.add(publication)
+    except DeliveryUnknown:
+        raise
+    except (PermissionError, ValueError) as exc:
+        # Local preflight error or explicit provider rejection. Require a new approval.
+        variant.status = "blocked"
+        publication.status = "failed"
+        publication.error = str(exc)[:2000]
         db.commit()
         raise
-    db.add(publication)
+    except Exception as exc:
+        raise DeliveryUnknown() from exc
+
+    publication.external_id = result.get("id")
+    publication.external_url = result.get("url")
+    publication.status = "dry_run" if result.get("dry_run") or result.get("export_ready") else "published"
+    publication.published_at = datetime.now(UTC)
+    publication.error = None
+    variant.status = publication.status
     db.commit()
     return publication
